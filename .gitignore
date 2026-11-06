@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+dist/
+.next/
+*.tsbuildinfo
+coverage/
+
+*.credentials.json
+*.credentials.json.*

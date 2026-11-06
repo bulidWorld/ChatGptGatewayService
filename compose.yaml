@@ -1,0 +1,51 @@
+services:
+  gateway:
+    build:
+      context: .
+      target: gateway
+    restart: unless-stopped
+    environment:
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_PORT: 8787
+      ANTHROPIC_PORT: 8788
+      GATEWAY_DATA_DIR: /app/data
+      GATEWAY_ADMIN_KEY: ${GATEWAY_ADMIN_KEY:?Run npm run setup first}
+      GATEWAY_ENCRYPTION_KEY: ${GATEWAY_ENCRYPTION_KEY:?Run npm run setup first}
+      OAUTH_REDIRECT_URI: http://127.0.0.1:8787/auth/callback
+      QUOTA_HOOK_ENABLED: ${QUOTA_HOOK_ENABLED:-true}
+      QUOTA_TIMEOUT_MS: ${QUOTA_TIMEOUT_MS:-15000}
+      QUOTA_SOURCE: ${QUOTA_SOURCE:-app_server}
+      GATEWAY_LOG_DIR: /app/log
+      CODEX_HOME: /home/node/.codex
+      MAX_CONCURRENT_REQUESTS: ${MAX_CONCURRENT_REQUESTS:-4}
+      UPSTREAM_TIMEOUT_MS: ${UPSTREAM_TIMEOUT_MS:-600000}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:8787:8787"
+      - "${BIND_ADDRESS:-0.0.0.0}:8788:8788"
+    volumes:
+      - /var/service/${SERVICE_NAME:-chatgpt-gateway}/share/sqldata:/app/data
+      - /var/service/${SERVICE_NAME:-chatgpt-gateway}/log:/app/log
+      - /var/service/${SERVICE_NAME:-chatgpt-gateway}/share/codex-home:/home/node/.codex
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  admin:
+    build:
+      context: .
+      target: admin
+    restart: unless-stopped
+    environment:
+      GATEWAY_INTERNAL_URL: http://gateway:8787
+      ADMIN_PUBLIC_ORIGIN: ${ADMIN_PUBLIC_ORIGIN:-}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      gateway:
+        condition: service_healthy

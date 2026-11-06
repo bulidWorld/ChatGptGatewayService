@@ -1,0 +1,12 @@
+# Merge into USER-level ~/.codex/config.toml on the host running the extension.
+# Replace this placeholder with a model returned by GET /v1/models.
+model = "REPLACE_WITH_YOUR_AVAILABLE_MODEL"
+model_provider = "personal_gateway"
+
+[model_providers.personal_gateway]
+name = "Personal Codex Gateway"
+base_url = "http://192.168.100.133:8787/v1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+env_key = "CODEX_GATEWAY_API_KEY"
