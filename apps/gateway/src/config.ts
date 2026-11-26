@@ -25,7 +25,7 @@ export function readConfig(env = process.env): Config {
   const url = new URL(callback);
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/auth/callback' || url.search || url.hash || Number(url.port || 80) !== port) throw new Error('OAuth callback must use http://127.0.0.1:GATEWAY_PORT/auth/callback');
   return { host: env.GATEWAY_HOST ?? '127.0.0.1', port, anthropicPort,
-    dataDir: resolve(env.GATEWAY_DATA_DIR ?? '../../data'), logDir: resolve(env.GATEWAY_LOG_DIR ?? '/app/log'), adminKey, encryptionKey,
+    dataDir: resolve(env.GATEWAY_DATA_DIR ?? '../../data'), logDir: resolve(env.GATEWAY_LOG_DIR ?? `/var/service/${env.SERVICE_NAME ?? 'chatgpt-gateway'}/log`), adminKey, encryptionKey,
     quotaEnabled: env.QUOTA_HOOK_ENABLED !== 'false', quotaTimeoutMs: positive(env.QUOTA_TIMEOUT_MS, 15000), quotaSource,
     upstream: 'https://api.openai.com/v1', callback,
     timeoutMs: positive(env.UPSTREAM_TIMEOUT_MS, 600000), maxConcurrent: positive(env.MAX_CONCURRENT_REQUESTS, 4) };

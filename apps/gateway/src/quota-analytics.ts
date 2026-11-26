@@ -1,4 +1,4 @@
-export type QuotaRow = {id:string;client_id:string;created_at:string;model:string|null;request_body:string|null;status:string;checked_at:string|null;snapshot_json:string|null};
+export type QuotaRow = {id:string;client_id:string;created_at:string;model:string|null;request_body?:string|null;reasoning_effort?:string|null;status:string;checked_at:string|null;snapshot_json:string|null};
 type Point = {id:string;clientId:string;at:number;model:string;effort:string;delta:Record<string,number|null>};
 type Summary = {requests:number;observed:number;average5h:number|null;average7d:number|null};
 const WINDOWS:Record<string,number> = {'5h':18000,'7d':604800};
@@ -30,7 +30,7 @@ export function quotaAnalytics(rows:QuotaRow[],now=Date.now(),clientId='') {
   let contaminated=false;
   for(const row of ordered) {
     if(row.status!=='completed'){contaminated=true;continue;}
-    const point:Point={id:row.id,clientId:row.client_id,at:Date.parse(row.created_at),model:row.model??'未指定',effort:effort(row.request_body),delta:{'5h':null,'7d':null}};
+    const point:Point={id:row.id,clientId:row.client_id,at:Date.parse(row.created_at),model:row.model??'未指定',effort:row.reasoning_effort??effort(row.request_body??null),delta:{'5h':null,'7d':null}};
     points.push(point);pending.push(point);
     if(!row.snapshot_json || !row.checked_at)continue;
     const current=windows(row.snapshot_json);

@@ -1,9 +1,41 @@
 import { requestIdentity } from './request-grouping.js';
 import { UsageCollector } from './usage.js';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomBytes, randomUUID, createCipheriv, createDecipheriv } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+
+const slowSqlThresholdMs = 1000;
+function logSlowSql(sql: string, start: number) {
+  const durationMs = performance.now() - start;
+  if (durationMs > slowSqlThresholdMs) {
+    console.info(JSON.stringify({ level: 'info', event: 'slow_sql', durationMs: Math.round(durationMs), sql }));
+  }
+}
+
+function instrumentDatabase(db: DatabaseSync): DatabaseSync {
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = ((sql: string, ...args: Parameters<DatabaseSync['prepare']> extends [string, ...infer A] ? A : never) => {
+    const statement = originalPrepare(sql, ...args);
+    for (const method of ['all', 'get', 'iterate', 'run'] as const) {
+      const original = statement[method].bind(statement);
+      (statement as any)[method] = (...params: SQLInputValue[]) => {
+        const start = performance.now();
+        try { return original(...params); }
+        finally { logSlowSql(sql, start); }
+      };
+    }
+    return statement;
+  }) as DatabaseSync['prepare'];
+  const originalExec = db.exec.bind(db);
+  db.exec = ((sql: string) => {
+    const start = performance.now();
+    try { return originalExec(sql); }
+    finally { logSlowSql(sql, start); }
+  }) as DatabaseSync['exec'];
+  return db;
+}
 
 export const hashKey = (s: string) => createHash('sha256').update(s).digest('hex');
 export class Store {
@@ -12,7 +44,7 @@ export class Store {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
     const file = join(dir, 'gateway.sqlite');
-    this.db = new DatabaseSync(file);
+    this.db = instrumentDatabase(new DatabaseSync(file));
     chmodSync(file, 0o600);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -25,6 +57,7 @@ export class Store {
         reasoning_tokens INTEGER, usage_json TEXT, error TEXT, response_bytes INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS requests_created ON requests(created_at DESC);
       CREATE INDEX IF NOT EXISTS requests_client ON requests(client_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS requests_thread_project_created ON requests(thread_id, created_at, project_path) WHERE thread_id IS NOT NULL AND project_path IS NOT NULL;
       CREATE TABLE IF NOT EXISTS response_chunks (request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE, seq INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(request_id,seq));`);
     this.migrateRequestGroups();
     if(!(this.db.prepare('PRAGMA table_info(clients)').all() as {name:string}[]).some(c=>c.name==='kind')) this.db.exec("ALTER TABLE clients ADD COLUMN kind TEXT NOT NULL DEFAULT 'codex'");
@@ -112,7 +145,7 @@ export class Store {
     return this.db.prepare(`SELECT COUNT(*) AS requests, SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,
       SUM(CASE WHEN input_tokens IS NULL THEN 1 ELSE 0 END) AS unknown_usage,
       SUM(input_tokens) AS input_tokens,SUM(output_tokens) AS output_tokens,SUM(total_tokens) AS total_tokens,
-      SUM(cached_tokens) AS cached_tokens,SUM(reasoning_tokens) AS reasoning_tokens FROM requests WHERE path='/v1/responses'`).get();
+      SUM(cached_tokens) AS cached_tokens,SUM(reasoning_tokens) AS reasoning_tokens FROM requests WHERE path IN ('/v1/responses','/v1/chat/completions')`).get();
   }
   close() { this.db.close(); }
 }

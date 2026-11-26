@@ -61,10 +61,10 @@ export class QuotaHook {
   private kick() {
     if(!this.enabled||this.closed||this.paused||this.running||this.wake)return;
     let failed=false;
-    this.running=this.drain().catch(()=>{
+    this.running=this.drain().catch((cause)=>{
       // Storage or programming failures must not become an unhandled rejection
-      // in the model transport. No exception text or credentials enter logs.
-      failed=true;console.error('quota_hook_worker_failed');
+      // in the model transport.
+      failed=true;this.diagnostic({component:'quota',event:'worker_failed',cause});
     }).finally(()=>{this.running=undefined;
       if(!failed&&!this.closed&&!this.paused&&!this.wake&&this.store.db.prepare("SELECT 1 FROM quota_checks WHERE status='pending' LIMIT 1").get())this.kick();
     });
@@ -117,7 +117,7 @@ export class QuotaHook {
       const codexError=cause instanceof Error&&['codex_not_installed','codex_app_server_exited','codex_initialize_failed','codex_quota_unavailable','invalid_quota_payload'].includes(cause.message)?cause.message:null;
       const error=cancelled?'cancelled':timedOut?'query_timeout':httpStatus!==null&&httpStatus>=400?`quota_http_${httpStatus}`:httpStatus===200?'invalid_quota_payload':codexError??'quota_query_failed';
       this.finish(job,cancelled?'cancelled':'failed',httpStatus,error,null);
-      this.diagnostic({component:'quota',event:'query_failed',at:new Date().toISOString(),requestId:job.request_id,source:this.source,error,timedOut,cancelled,httpStatus,cause:cause instanceof Error?cause.message.slice(0,300):'unknown'});
+      this.diagnostic({component:'quota',event:'query_failed',at:new Date().toISOString(),requestId:job.request_id,source:this.source,error,timedOut,cancelled,httpStatus,cause});
     } finally {clearTimeout(timer);controller.signal.removeEventListener('abort',onAbort);this.controller=undefined;}
   }
   private decode(row:any) {if(!row)return null;const {snapshot_json,identity,...rest}=row;return {...rest,snapshot:snapshot_json?JSON.parse(snapshot_json):null};}

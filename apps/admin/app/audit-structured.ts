@@ -1,5 +1,5 @@
 export type Field = { label: string; value: string; long?: boolean };
-export type Block = { title: string; fields: Field[] };
+export type Block = { title: string; type: string; role?: string; fields: Field[] };
 const obj = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const display = (v: unknown): string => typeof v === 'string' ? v : JSON.stringify(v, null, 2) ?? '';
 const field = (label: string, value: unknown): Field => ({label, value: display(value), long: display(value).length > 500});
@@ -21,7 +21,7 @@ function itemBlock(value: unknown, index: number): Block {
   }
   for (const [key, val] of Object.entries(item)) if (!['type','role','name','call_id','arguments','output','summary','content'].includes(key)) fields.push(field(key, val));
   if (!fields.length) fields.push(field('内容', value));
-  return {title: `${index + 1}. ${type}${role}`, fields};
+  return {title: `${index + 1}. ${type}${role}`, type, role: item.role ? String(item.role) : undefined, fields};
 }
 export function parseInput(raw: unknown): {fields: Field[]; blocks: Block[]} | null {
   if (typeof raw !== 'string') return null;
@@ -56,7 +56,7 @@ export function parseOutput(raw: string): {fields: Field[]; blocks: Block[]} | n
   const fields = Object.entries(response).filter(([k]) => k !== 'output').map(([k,v]) => field(k,v));
   if (!items.length) {
     const delta = events.map(e => e.type === 'response.output_text.delta' || e.type === 'response.refusal.delta' ? String(e.delta ?? '') : Array.isArray(e.choices) ? e.choices.map(c => String(obj(obj(c).delta).content ?? '')).join('') : '').join('');
-    if (delta) return {fields,blocks:[{title:'输出文本',fields:[field('内容',delta)]}]};
+    if (delta) return {fields,blocks:[{title:'输出文本',type:'message',role:'assistant',fields:[field('内容',delta)]}]};
   }
   if (final?.type === 'response.failed' && !fields.length) fields.push(field('错误', final));
   return {fields,blocks:items.map(itemBlock)};

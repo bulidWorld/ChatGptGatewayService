@@ -49,6 +49,20 @@ test('proxy replaces auth, preserves payload and records raw response with usage
   const list=await app.inject({url:'/admin/requests',headers:{authorization:'Bearer '+config.adminKey}});
   assert.equal(list.json().length,1);assert.ok(!list.body.includes('upstream-secret'));
 });
+test('Responses compatibility does not forward unsupported sampling controls',async t=>{
+  let forwarded:any;
+  const {app,client}=fixture(t,(async(_url,init)=>{
+    forwarded=JSON.parse(String(init?.body));
+    return new Response('data: {"type":"response.completed","response":{"usage":null}}\n\n',{headers:{'content-type':'text/event-stream'}});
+  }) as typeof fetch);
+  const res=await app.inject({method:'POST',url:'/v1/responses',headers:{authorization:'Bearer '+client.key},payload:{model:'test',input:'Hello',temperature:0.4,top_p:0.9}});
+  assert.equal(res.statusCode,200);
+  assert.equal('temperature' in forwarded,false);
+  assert.equal('top_p' in forwarded,false);
+  assert.equal(forwarded.stream,true);
+  assert.equal(forwarded.store,false);
+  assert.equal(forwarded.input[0].content[0].text,'Hello');
+});
 test('invalid/revoked client cannot invoke upstream; keys stored as hashes',async t=>{
   let calls=0;const {app,store,client}=fixture(t,(async()=>{calls++;return new Response('{}');}) as typeof fetch);
   assert.equal((await app.inject({url:'/v1/models'})).statusCode,401);
@@ -73,7 +87,7 @@ test('unsupported routes and invalid Plus parameters fail explicitly and are aud
   const {app,store,client}=fixture(t,(async()=>{throw new Error('must not call');}) as typeof fetch);
   const headers={authorization:'Bearer '+client.key};
   assert.equal((await app.inject({method:'POST',url:'/v1/responses',headers,payload:{model:'x',input:[],stream:false}})).statusCode,400);
-  assert.equal((await app.inject({method:'POST',url:'/v1/chat/completions',headers,payload:{}})).statusCode,501);
+  assert.equal((await app.inject({method:'POST',url:'/v1/files',headers,payload:{}})).statusCode,501);
   assert.equal(store.list(10,0).length,2);
 });
 test('vault encrypts tokens and binds ciphertext to its record name',()=>{

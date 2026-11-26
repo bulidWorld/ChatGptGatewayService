@@ -12,6 +12,7 @@ TypeScript + Fastify 网关，Next.js 管理后台，SQLite 请求审计。面�
 ## 功能
 
 - `POST /v1/responses`：HTTP/SSE 原样转发、背压、客户端取消、总超时、并发限制。
+- `POST /v1/chat/completions`：OpenAI Chat Completions 兼容入口，转换为 ChatGPT Plus Responses 请求；支持流式/非流式文本、工具调用、图片输入和 JSON 输出格式。客户端 Base URL 可继续配置为网关地址并以 `/v1` 结尾。
 - `GET /v1/models`：使用同一上游授权获取模型列表，保留上游格式。
 - `POST http://127.0.0.1:8788/v1/messages`：Claude Code 可使用的 Anthropic Messages API 兼容入口。
 - 每客户端独立密钥，数据库仅保存 SHA-256 哈希；可撤销密钥以禁止后续请求。
@@ -149,9 +150,9 @@ claude
 
 ## 协议与数据边界
 
-- 第一版只支持上述两个模型端点。Responses 兼容入口的其他 `/v1/*` GET/POST 返回 501；不支持 WebSocket、Chat Completions、Files 上传及其他服务代理。Anthropic 兼容入口另见“接入 Claude Code”。
-- Plus HTTP 路线要求 `stream:true`、`store:false`、数组形式的 `input`，不接受 `previous_response_id`。`store:false` 仅控制上游存储，**网关仍按你的要求保存审计正文**。
-- 不静默删除或改写请求参数/工具定义。官方预览不支持的字段或工具由上游返回错误，记录在请求详情中。某些 Codex 版本的 tool_search、远端压缩等功能可能需要后续适配。
+- 网关支持 `/v1/models`、`/v1/responses` 和 `/v1/chat/completions`。其他 `/v1/*` GET/POST 返回 501；不支持 WebSocket、Files 上传及其他服务代理。Chat Completions 适配会忽略 Responses 不支持或 Plus 路线不使用的采样参数（如 temperature、top_p、惩罚项）；`n` 只支持 1。Anthropic 兼容入口另见“接入 Claude Code”。
+- 原生 `/v1/responses` Plus 路线在客户端省略时默认补充 `stream:true`、`store:false`；显式传入其他值仍会报错。兼容 OpenAI 的字符串 `input` 简写；由于 Plus 上游不接受 `system` 消息，网关会将其等价规范化为 `developer` 消息。不接受 `previous_response_id`。公开 Responses API 的 `temperature`、`top_p` 会被兼容接收但不传给不支持它们的 Plus 上游。`reasoning.effort` 和 `reasoning.summary`（`auto`、`concise`、`detailed`）会保留并转发给上游；是否返回非空摘要取决于上游模型。Chat Completions 入口接受 `stream:true` 或 `false`，并在网关内转换为原生 Responses 流；Chat Completions 的采样参数（如 `temperature`、`top_p`、惩罚项）也不会传给上游。`store:false` 仅控制上游存储，**网关仍按你的要求保存审计正文**。
+- 除上述明确记录的兼容转换外，不静默删除或改写请求参数/工具定义。官方预览不支持的字段或工具由上游返回错误，记录在请求详情中。某些 Codex 版本的 tool_search、远端压缩等功能可能需要后续适配。
 - 原样转发上游状态码、响应正文、Retry-After 与请求 ID。不自动重试推理请求，避免重复执行与重复消耗。
 - 只发送网关持有的上游凭证，不转发客户端的 Authorization、Cookie 和管理员密钥。日志不记录请求头或 OAuth 回调 URL。
 - 请求正文上限 16 MiB；响应按 64 KiB 上限分块落库。单个超大 SSE 事件超过解析上限时仍保留并转发原始响应，但可能无法提取其 usage；没有完整终止事件则标记 incomplete。
@@ -290,3 +291,11 @@ sudo docker compose -p chatgpt-gateway --env-file /opt/chatgpt-gateway/.env \
 
 
 sudo -iu codex-quota
+
+### 服务日志
+
+网关将日志分为三个 JSON Lines 文件：`business.log`（启动、关闭、模型请求结果和配额查询等业务事件）、`error.log`（错误及原始堆栈，包含 Error cause 堆栈，同时输出到控制台 stderr）、`http.log`（HTTP 请求 ID、方法、路径、状态码、耗时、来源地址和连接中断标记）。HTTP 日志不包含请求头、请求体或 URL 查询参数。8787 和 8788 两个监听端口都记录 HTTP 请求，内部转发也各自记录。
+
+默认目录为 `/var/service/${SERVICE_NAME}/log`，`SERVICE_NAME` 默认为 `chatgpt-gateway`。Docker Compose 已将容器内 `/app/log` 挂载到宿主机该目录。直接运行 Node.js 时可以通过 `GATEWAY_LOG_DIR` 覆盖目录，运行用户需要有目录写权限。
+
+日志按 UTC 日期切换或单文件达到 20 MiB 时滚动（单条日志不会拆分），历史文件命名为 `<类型>.log.<最后写入时间戳>.<唯一ID>`。历史文件保留 7 天，启动时和每小时自动清理；无新请求时也会轮转旧文件。原来的 `codex-quota.jsonl` 不再写入，新配额诊断进入业务或错误日志，旧文件可按需自行归档。
